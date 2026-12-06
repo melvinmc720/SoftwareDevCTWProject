@@ -27,8 +27,10 @@ public class Auth {
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) return null;
                 if (!hash(password, rs.getString("salt")).equalsIgnoreCase(rs.getString("password_hash"))) return null;
-                int emp = rs.getInt("empid");
-                return new User(rs.getString("username"), rs.getString("role"), rs.wasNull() ? null : emp);
+                Integer empID = rs.getObject("empid", Integer.class);
+                String role = rs.getString("role");
+                if ("EMPLOYEE".equals(role) && empID == null) return null;
+                return new User(rs.getString("username"), role, empID);
             }
         }
     }

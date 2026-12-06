@@ -42,7 +42,7 @@ public class PayrollDAO {
         return totals("SELECT jt.job_title, COUNT(DISTINCT p.empid), SUM(p.earnings) FROM payroll p "
                 + "JOIN employee_job_titles ejt ON ejt.empid = p.empid "
                 + "JOIN job_titles jt ON jt.job_title_id = ejt.job_title_id "
-                + "WHERE p.pay_date >= ? AND p.pay_date < ? GROUP BY jt.job_title ORDER BY jt.job_title", month);
+                + "WHERE p.pay_date >= ? AND p.pay_date < ? GROUP BY jt.job_title_id, jt.job_title ORDER BY jt.job_title", month);
     }
 
     /** Total pay for a month grouped by division. */
@@ -50,11 +50,12 @@ public class PayrollDAO {
         return totals("SELECT d.Name, COUNT(DISTINCT p.empid), SUM(p.earnings) FROM payroll p "
                 + "JOIN employee_division ed ON ed.empid = p.empid "
                 + "JOIN division d ON d.ID = ed.div_ID "
-                + "WHERE p.pay_date >= ? AND p.pay_date < ? GROUP BY d.Name ORDER BY d.Name", month);
+                + "WHERE p.pay_date >= ? AND p.pay_date < ? GROUP BY d.ID, d.Name ORDER BY d.Name", month);
     }
 
     /** Employees hired between from and to (inclusive). Returns empID, name, hire date. */
     public List<String[]> newHires(LocalDate from, LocalDate to) throws SQLException {
+        if (from.isAfter(to)) throw new IllegalArgumentException("Start date must be on or before the end date.");
         String sql = "SELECT empid, CONCAT(Fname,' ',Lname), HireDate FROM employees "
                    + "WHERE HireDate BETWEEN ? AND ? ORDER BY HireDate";
         List<String[]> list = new ArrayList<>();

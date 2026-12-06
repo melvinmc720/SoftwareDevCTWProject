@@ -20,9 +20,14 @@ public class Employee {
         if (hireDate == null) return "Hire date is required.";
         if (dob != null && !dob.isBefore(hireDate)) return "Date of birth must be before hire date.";
         if (salary == null || salary.signum() <= 0) return "Salary must be greater than 0.";
+        if (salary.compareTo(new BigDecimal("99999999.99")) > 0 || salary.stripTrailingZeros().scale() > 2)
+            return "Salary must fit in eight whole digits and two decimal places.";
         if (!isBlank(mobilePhone) && !mobilePhone.matches("\\d{3}-\\d{3}-\\d{4}")) return "Phone must be ###-###-####.";
-        if (!isBlank(street)) {   // address is optional, but if given it must be complete
-            if (isBlank(city) || isBlank(zip)) return "City and ZIP are required with a street.";
+        if (!isBlank(emergencyPhone) && !emergencyPhone.matches("\\d{3}-\\d{3}-\\d{4}"))
+            return "Emergency phone must be ###-###-####.";
+        if (!isBlank(street) || !isBlank(city) || !isBlank(state) || !isBlank(zip)) {
+            if (isBlank(street) || isBlank(city) || isBlank(zip))
+                return "Street, city and ZIP are required when entering an address.";
             if (state == null || !state.matches("[A-Z]{2}")) return "State must be 2 letters, e.g. GA.";
         }
         if (divID == null || jobTitleID == null) return "Division and job title are required.";
