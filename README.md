@@ -1,64 +1,61 @@
 # Company Z Employee Management System
 
-```
-EMS/
-├── src/                  the app (6 files)
-│   ├── Main.java         console menus (login, HR admin menu, employee menu)
-│   ├── DBConnection.java <- put your MySQL password here
-│   ├── Auth.java         login check against the users table
-│   ├── Employee.java     employee data + validation
-│   ├── EmployeeDAO.java  search, add, update, delete, salary raises
-│   └── PayrollDAO.java   pay history and reports
-├── test/
-│   └── EmployeeDAOTest.java   test cases T1–T11
-├── lib/                  put the MySQL driver jar here
-├── setup.sql             local DB: adds the missing tables/columns and the logins
-└── full_database.sql     new DB (e.g. FreeSQLDatabase): builds every table + sample data
+The Java console application gives HR administrators employee maintenance, salary adjustments and payroll reporting. General employees can look up their own record and pay history.
+
+## Start on Codex Cloud
+
+From the project checkout, run:
+
+```sh
+/workspace/ems-cloud/ems run
+/workspace/ems-cloud/ems test
 ```
 
-## 1. One-time setup
+The helper builds the checked-out sources with Java 21 and starts MySQL 8.4 with the sample database. The first start seeds a dedicated container. Subsequent starts reuse its database.
 
-1. **Database:** in DBeaver, open `setup.sql` on `employeedata3` and run the whole script (Alt+X).
-   It adds `states`, `cities`, `addresses`, `users`, and the DOB / phone / emergency contact /
-   addressID columns on `employees`. Your existing data is not changed. Run it only once.
-   Before running, change the `1` on the `employee1` line to a real empid.
-2. **Driver:** download MySQL Connector/J from https://dev.mysql.com/downloads/connector/j/
-   ("Platform Independent"), unzip, and put `mysql-connector-j-x.x.x.jar` in `lib/`.
-3. **Password:** open `src/DBConnection.java` and set your MySQL user and password
-   (the same ones you use in DBeaver).
+## Start on macOS, Linux or Windows
 
-## 2. Run the app (from the EMS folder)
+1. Install a **JDK 21** and MySQL. Verify both `java -version` and `javac -version`.
+2. In DBeaver, MySQL Workbench or the MySQL client, create a **new, disposable** schema called `ems_demo` and run `full_database.sql` against it. The script drops and recreates the application's tables in the selected schema. The `setup.sql` script is a separate, one-time extension for the original course database.
+3. Configure a MySQL account with read and write access to that schema. For remote servers, retain TLS and configure the server trust chain and hostname verification.
+4. From this folder, configure the connection and build from source using the Connector/J already in `lib/`.
 
+macOS or Linux:
+
+```sh
+export EMS_DB_URL='jdbc:mysql://127.0.0.1:3306/ems_demo'
+export EMS_DB_USER='your_mysql_user'
+printf 'MySQL password: '
+IFS= read -rs EMS_DB_PASSWORD
+printf '\n'
+export EMS_DB_PASSWORD
+mkdir -p build
+javac --release 21 -cp 'lib/*' -d build src/*.java test/*.java
+java -cp 'build:lib/*' Main
+java -cp 'build:lib/*' EmployeeDAOTest
 ```
-javac -cp "lib/*" -d out src/*.java
-java -cp "out;lib/*" Main
+
+Windows PowerShell:
+
+```powershell
+$env:EMS_DB_URL = 'jdbc:mysql://127.0.0.1:3306/ems_demo'
+$env:EMS_DB_USER = 'your_mysql_user'
+$env:EMS_DB_PASSWORD = Read-Host 'MySQL password' -MaskInput
+New-Item -ItemType Directory -Force build | Out-Null
+javac --release 21 -cp 'lib/*' -d build (Get-ChildItem src/*.java,test/*.java).FullName
+java -cp 'build;lib/*' Main
+java -cp 'build;lib/*' EmployeeDAOTest
 ```
-On a Mac, use `out:lib/*` (colon instead of semicolon).
 
-**IntelliJ:** open the EMS folder → right-click `src` → Mark Directory as → Sources Root → right-click `test`
-→ Mark Directory as → Test Sources Root → File → Project Structure → Modules → Dependencies → + → JARs →
-pick the jar in `lib/` → run `Main`.
+The classpath separator is `:` on macOS and Linux and `;` on Windows. The old Java 24 IntelliJ output was removed. For IntelliJ, select an installed JDK 21 as the Project SDK, set the same environment variables in your run configuration, and run `Main` or `EmployeeDAOTest`.
 
-Logins: **admin / Admin@123** (HR Admin) and **employee1 / Pass@123** (employee).
+## Demo and checks
 
-Your existing employees have no date of birth yet. Use the HR Admin menu option 1 (search → edit)
-to add DOBs, then searching by DOB will work.
+| Login | Password | Role |
+| --- | --- | --- |
+| `admin` | `Admin@123` | HR administrator |
+| `jsmith` | `Pass@123` | General employee with ID 1 |
 
-## 3. Run the tests
+These accounts are for the seed data. For a payroll report, use November 2026 (`2026-11`). EmployeeDAOTest creates temporary employee and payroll rows in a transaction, runs T1–T11 and rolls back. A failed test causes a nonzero exit status.
 
-```
-javac -cp "lib/*" -d out src/*.java test/*.java
-java -cp "out;lib/*" EmployeeDAOTest
-```
-The tests add three temporary employees, run T1–T11, and then roll everything back, so your data
-is not changed. They need `setup.sql` to have been run first.
-
-## Common errors
-
-| Error | Fix |
-|---|---|
-| No suitable driver found | The jar is not in `lib/` or not on the classpath |
-| Access denied for user | Wrong user/password in `DBConnection.java` |
-| Communications link failure | MySQL is not running, or the port isn't 3306 |
-| Unknown column 'DOB' / Table 'users' doesn't exist | `setup.sql` has not been run yet |
-| Duplicate column name 'DOB' (in DBeaver) | `setup.sql` was already run; nothing to do |
+The application expects unique keys on `cities.city_name` and `addresses(street, cityID, stateID, zip)`. Both supplied SQL setup paths create them for fresh tables. For a database initialized with an older version of the project, back it up and consolidate any duplicate cities and addresses while preserving employee references before adding the indexes. Use the fresh schema above for the demo.

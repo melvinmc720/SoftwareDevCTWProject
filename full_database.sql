@@ -21,7 +21,7 @@ CREATE TABLE states (
 
 CREATE TABLE cities (
     cityID    INT AUTO_INCREMENT PRIMARY KEY,
-    city_name VARCHAR(25) NOT NULL
+    city_name VARCHAR(25) NOT NULL UNIQUE
 ) ENGINE=InnoDB;
 
 CREATE TABLE addresses (
@@ -30,6 +30,7 @@ CREATE TABLE addresses (
     cityID    INT NOT NULL,
     stateID   INT NOT NULL,
     zip       VARCHAR(10) NOT NULL,
+    CONSTRAINT uq_address UNIQUE (street, cityID, stateID, zip),
     CONSTRAINT fk_addresses_city  FOREIGN KEY (cityID)  REFERENCES cities(cityID),
     CONSTRAINT fk_addresses_state FOREIGN KEY (stateID) REFERENCES states(stateID)
 ) ENGINE=InnoDB;

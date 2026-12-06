@@ -1,8 +1,10 @@
+import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Savepoint;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
@@ -102,18 +104,20 @@ public class EmployeeDAO {
     public boolean updateEmployee(Employee e) throws SQLException {
         String err = e.validate();
         if (err != null) throw new IllegalArgumentException(err);
-        int[] rows = new int[1];
+        boolean[] found = new boolean[1];
         inTransaction(() -> {
+            if (queryInt("SELECT empid FROM employees WHERE empid = ? FOR UPDATE", e.getEmpID()) == null) return;
             String sql = "UPDATE employees SET Fname=?, Lname=?, email=?, SSN=?, DOB=?, HireDate=?, Salary=?, "
                        + "mobile_phone=?, emergency_contact_name=?, emergency_contact_phone=?, addressID=? WHERE empid=?";
             try (PreparedStatement ps = conn.prepareStatement(sql)) {
                 setFields(ps, e, findOrCreateAddress(e));
                 ps.setInt(12, e.getEmpID());
-                rows[0] = ps.executeUpdate();
+                ps.executeUpdate();
             }
-            if (rows[0] == 1) saveDivisionAndJob(e.getEmpID(), e);
+            saveDivisionAndJob(e.getEmpID(), e);
+            found[0] = true;
         });
-        return rows[0] == 1;
+        return found[0];
     }
 
     /** Deletes child rows first (payroll, division, job title, login), then the employee. */
@@ -130,22 +134,22 @@ public class EmployeeDAO {
 
     /** Raise by percent for everyone with salary < maxSalary. Returns how many were updated. */
     public int updateSalaryBelow(double percent, double maxSalary) throws SQLException {
-        if (percent <= 0) throw new IllegalArgumentException("Percent must be greater than 0.");
-        if (maxSalary <= 0) throw new IllegalArgumentException("Salary amount must be greater than 0.");
+        if (!Double.isFinite(percent) || percent <= 0) throw new IllegalArgumentException("Percent must be greater than 0.");
+        if (!Double.isFinite(maxSalary) || maxSalary <= 0) throw new IllegalArgumentException("Salary amount must be greater than 0.");
         int[] n = new int[1];
-        inTransaction(() -> n[0] = update("UPDATE employees SET Salary = ROUND(Salary * (1 + ?/100), 2) WHERE Salary < ?",
-                percent, maxSalary));
+        inTransaction(() -> n[0] = update("UPDATE employees SET Salary = ROUND(Salary * (1 + ? * 0.01), 2) WHERE Salary < ?",
+                BigDecimal.valueOf(percent), BigDecimal.valueOf(maxSalary)));
         return n[0];
     }
 
     /** Raise by percent for everyone with minSalary <= salary <= maxSalary. Returns how many were updated. */
     public int updateSalaryInRange(double percent, double minSalary, double maxSalary) throws SQLException {
-        if (percent <= 0) throw new IllegalArgumentException("Percent must be greater than 0.");
-        if (minSalary < 0 || minSalary > maxSalary) throw new IllegalArgumentException("Invalid salary range.");
+        if (!Double.isFinite(percent) || percent <= 0) throw new IllegalArgumentException("Percent must be greater than 0.");
+        if (!Double.isFinite(minSalary) || !Double.isFinite(maxSalary) || minSalary < 0 || minSalary > maxSalary) throw new IllegalArgumentException("Invalid salary range.");
         int[] n = new int[1];
         inTransaction(() -> n[0] = update(
-                "UPDATE employees SET Salary = ROUND(Salary * (1 + ?/100), 2) WHERE Salary BETWEEN ? AND ?",
-                percent, minSalary, maxSalary));
+                "UPDATE employees SET Salary = ROUND(Salary * (1 + ? * 0.01), 2) WHERE Salary BETWEEN ? AND ?",
+                BigDecimal.valueOf(percent), BigDecimal.valueOf(minSalary), BigDecimal.valueOf(maxSalary)));
         return n[0];
     }
 
@@ -156,15 +160,26 @@ public class EmployeeDAO {
     private void inTransaction(Work work) throws SQLException {
         boolean ownTx = conn.getAutoCommit();
         if (ownTx) conn.setAutoCommit(false);
+        Savepoint savepoint = ownTx ? null : conn.setSavepoint();
         try {
             work.run();
             if (ownTx) conn.commit();
         } catch (SQLException | RuntimeException ex) {
-            if (ownTx) conn.rollback();
+            try {
+                if (ownTx) {
+                    conn.rollback();
+                    conn.setAutoCommit(true);
+                } else {
+                    conn.rollback(savepoint);
+                    conn.releaseSavepoint(savepoint);
+                }
+            } catch (SQLException rollbackFailure) {
+                ex.addSuppressed(rollbackFailure);
+            }
             throw ex;
-        } finally {
-            if (ownTx) conn.setAutoCommit(true);
         }
+        if (ownTx) conn.setAutoCommit(true);
+        else conn.releaseSavepoint(savepoint);
     }
 
     private int update(String sql, Object... params) throws SQLException {
@@ -194,21 +209,19 @@ public class EmployeeDAO {
         if (e.getStreet() == null || e.getStreet().isBlank()) return null;
         Integer stateID = queryInt("SELECT stateID FROM states WHERE abbrev = ?", e.getState());
         if (stateID == null) throw new IllegalArgumentException("Unknown state: " + e.getState());
-        Integer cityID = queryInt("SELECT cityID FROM cities WHERE city_name = ?", e.getCity());
-        if (cityID == null) cityID = insertAndGetKey("INSERT INTO cities (city_name) VALUES (?)", e.getCity());
-        Integer addressID = queryInt("SELECT addressID FROM addresses WHERE street = ? AND cityID = ? AND stateID = ? AND zip = ?",
+        int cityID = insertAndGetKey("INSERT INTO cities (city_name) VALUES (?) "
+                + "ON DUPLICATE KEY UPDATE cityID = LAST_INSERT_ID(cityID)", e.getCity());
+        return insertAndGetKey("INSERT INTO addresses (street, cityID, stateID, zip) VALUES (?,?,?,?) "
+                + "ON DUPLICATE KEY UPDATE addressID = LAST_INSERT_ID(addressID)",
                 e.getStreet(), cityID, stateID, e.getZip());
-        if (addressID == null) addressID = insertAndGetKey(
-                "INSERT INTO addresses (street, cityID, stateID, zip) VALUES (?,?,?,?)", e.getStreet(), cityID, stateID, e.getZip());
-        return addressID;
     }
 
     /** Updates the employee's division and job title rows, or inserts them if missing. */
     private void saveDivisionAndJob(int empID, Employee e) throws SQLException {
-        if (update("UPDATE employee_division SET div_ID = ? WHERE empid = ?", e.getDivID(), empID) == 0)
-            update("INSERT INTO employee_division (empid, div_ID) VALUES (?,?)", empID, e.getDivID());
-        if (update("UPDATE employee_job_titles SET job_title_id = ? WHERE empid = ?", e.getJobTitleID(), empID) == 0)
-            update("INSERT INTO employee_job_titles (empid, job_title_id) VALUES (?,?)", empID, e.getJobTitleID());
+        update("INSERT INTO employee_division (empid, div_ID) VALUES (?,?) ON DUPLICATE KEY UPDATE div_ID = ?",
+                empID, e.getDivID(), e.getDivID());
+        update("INSERT INTO employee_job_titles (empid, job_title_id) VALUES (?,?) ON DUPLICATE KEY UPDATE job_title_id = ?",
+                empID, e.getJobTitleID(), e.getJobTitleID());
     }
 
     private void setFields(PreparedStatement ps, Employee e, Integer addressID) throws SQLException {

@@ -4,6 +4,8 @@ import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
+import java.util.Locale;
+import java.util.NoSuchElementException;
 import java.util.Scanner;
 
 /** Console user interface: logon, then the HR Admin menu or the Employee menu. */
@@ -27,8 +29,11 @@ public class Main {
                 if (u == null) { System.out.println("Invalid username or password."); continue; }
                 if (u.isAdmin()) adminMenu(); else employeeMenu(u);
             }
+        } catch (NoSuchElementException e) {
+            System.out.println("\nInput closed. Exiting.");
         } catch (SQLException e) {
-            System.out.println("Database error: " + e.getMessage());
+            System.err.println("Database error: " + e.getMessage());
+            System.exit(1);
         }
     }
 
@@ -60,21 +65,22 @@ public class Main {
                     case "0" -> { return; }
                     default -> System.out.println("Invalid choice.");
                 }
-            } catch (IllegalArgumentException | java.time.DateTimeException e) {
+            } catch (IllegalArgumentException | java.time.DateTimeException | SQLException e) {
                 System.out.println("Error: " + e.getMessage());
             }
         }
     }
 
     private static void searchAndEdit() throws SQLException {
-        List<Employee> results = search(null);
+        List<Employee> results = search();
         if (results.isEmpty()) { System.out.println("No match for employee."); return; }
         results.forEach(e -> System.out.printf("  %-5d %-25s DOB %s  SSN %s%n", e.getEmpID(), e.getFullName(), e.getDob(), e.getSsn()));
         int id = askInt("Employee ID to edit (0 = cancel): ");
         Employee e = results.stream().filter(x -> x.getEmpID() == id).findFirst().orElse(null);
-        if (e == null) return;
+        if (id == 0) return;
+        if (e == null) { System.out.println("Choose an employee ID from the search results."); return; }
         System.out.println(e);
-        System.out.println("Press Enter to keep the current value.");
+        System.out.println("Press Enter to keep the current value. Enter - to clear optional fields.");
         fillForm(e);
         System.out.println(employees.updateEmployee(e) ? "Employee updated." : "Update failed.");
     }
@@ -102,16 +108,16 @@ public class Main {
         e.setLastName(edit("Last name", e.getLastName()));
         e.setEmail(edit("Email", e.getEmail()));
         e.setSsn(edit("SSN (###-##-####)", e.getSsn()));
-        e.setDob(dateOrNull(edit("DOB (YYYY-MM-DD)", str(e.getDob()))));
+        e.setDob(dateOrNull(editOptional("DOB (YYYY-MM-DD)", str(e.getDob()))));
         e.setHireDate(dateOrNull(edit("Hire date (YYYY-MM-DD)", str(e.getHireDate()))));
         e.setSalary(new BigDecimal(str(edit("Salary", e.getSalary() == null ? "" : e.getSalary().toPlainString()))));
-        e.setMobilePhone(edit("Mobile (###-###-####)", e.getMobilePhone()));
-        e.setEmergencyName(edit("Emergency contact name", e.getEmergencyName()));
-        e.setEmergencyPhone(edit("Emergency contact phone", e.getEmergencyPhone()));
-        e.setStreet(edit("Street", e.getStreet()));
-        e.setCity(edit("City", e.getCity()));
-        e.setState(str(edit("State (2 letters)", e.getState())).toUpperCase());
-        e.setZip(edit("ZIP", e.getZip()));
+        e.setMobilePhone(editOptional("Mobile (###-###-####)", e.getMobilePhone()));
+        e.setEmergencyName(editOptional("Emergency contact name", e.getEmergencyName()));
+        e.setEmergencyPhone(editOptional("Emergency contact phone", e.getEmergencyPhone()));
+        e.setStreet(editOptional("Street", e.getStreet()));
+        e.setCity(editOptional("City", e.getCity()));
+        e.setState(str(editOptional("State (2 letters)", e.getState())).toUpperCase(Locale.ROOT));
+        e.setZip(editOptional("ZIP", e.getZip()));
         employees.listDivisions().forEach(d -> System.out.println("   " + d[0] + ") " + d[1]));
         e.setDivID(Integer.parseInt(str(edit("Division #", str(e.getDivID())))));
         employees.listJobTitles().forEach(j -> System.out.println("   " + j[0] + ") " + j[1]));
@@ -126,7 +132,8 @@ public class Main {
             try {
                 switch (ask("Choose: ")) {
                 case "1" -> {
-                    List<Employee> mine = search(u.empID());   // can only ever return their own record
+                    int id = askInt("Employee ID: ");
+                    List<Employee> mine = employees.search(null, null, null, id, u.empID());
                     if (mine.isEmpty()) System.out.println("Error: employee not found.");
                     else System.out.println(mine.get(0));
                 }
@@ -134,21 +141,21 @@ public class Main {
                 case "0" -> { return; }
                 default -> System.out.println("Invalid choice.");
                 }
-            } catch (IllegalArgumentException | java.time.DateTimeException e) {
+            } catch (IllegalArgumentException | java.time.DateTimeException | SQLException e) {
                 System.out.println("Error: " + e.getMessage());
             }
         }
     }
 
     // ==================================================== shared screens
-    private static List<Employee> search(Integer onlyEmpID) throws SQLException {
+    private static List<Employee> search() throws SQLException {
         System.out.println("Search - fill in any fields, Enter to skip:");
         String id = ask("  Employee ID: ");
         String name = ask("  Name: ");
         String dob = ask("  DOB (YYYY-MM-DD): ");
         String ssn = ask("  SSN: ");
         return employees.search(name, dob.isEmpty() ? null : LocalDate.parse(dob), ssn,
-                id.isEmpty() ? null : Integer.valueOf(id), onlyEmpID);
+                id.isEmpty() ? null : Integer.valueOf(id), null);
     }
 
     private static void printPayHistory(int empID) throws SQLException {
@@ -166,12 +173,17 @@ public class Main {
     // ==================================================== input helpers
     private static String ask(String prompt) {
         System.out.print(prompt);
-        return in.hasNextLine() ? in.nextLine().trim() : "exit";
+        return in.nextLine().trim();
     }
 
     private static String edit(String label, String current) {
         String s = ask("  " + label + " [" + (current == null ? "" : current) + "]: ");
         return s.isEmpty() ? current : s;
+    }
+
+    private static String editOptional(String label, String current) {
+        String value = edit(label, current);
+        return "-".equals(value) ? null : value;
     }
 
     private static String str(Object o) { return o == null ? "" : o.toString(); }

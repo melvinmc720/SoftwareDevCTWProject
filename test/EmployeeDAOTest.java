@@ -49,6 +49,7 @@ public class EmployeeDAOTest {
                 catch (IllegalArgumentException expected) { return dao.findByEmpID(a).getSsn().equals(oldSsn); }
             });
             test(clean, "T3", "a", "Update A's street; roommate C's address unchanged", () -> {
+                if (addressID(a) != addressID(c)) return false;
                 Employee e = dao.findByEmpID(a);
                 e.setStreet("999 New Street");
                 dao.updateEmployee(e);
@@ -100,6 +101,7 @@ public class EmployeeDAOTest {
         results.forEach(System.out::println);
         System.out.println("-".repeat(80));
         System.out.println("Passed: " + passed + "   Failed: " + failed);
+        if (failed > 0) System.exit(1);
     }
 
     // ------------------------------------------------------------ helpers
@@ -168,6 +170,16 @@ public class EmployeeDAOTest {
         try (PreparedStatement ps = conn.prepareStatement("SELECT COUNT(*) FROM employees WHERE Salary < ?")) {
             ps.setDouble(1, amount);
             try (ResultSet rs = ps.executeQuery()) { rs.next(); return rs.getInt(1); }
+        }
+    }
+
+    private static int addressID(int empID) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement("SELECT addressID FROM employees WHERE empid = ?")) {
+            ps.setInt(1, empID);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) throw new SQLException("Missing employee fixture " + empID);
+                return rs.getInt(1);
+            }
         }
     }
 

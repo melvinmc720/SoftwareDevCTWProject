@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS states (
 
 CREATE TABLE IF NOT EXISTS cities (
     cityID    INT AUTO_INCREMENT PRIMARY KEY,
-    city_name VARCHAR(25) NOT NULL
+    city_name VARCHAR(25) NOT NULL UNIQUE
 );
 
 CREATE TABLE IF NOT EXISTS addresses (
@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS addresses (
     cityID    INT NOT NULL,
     stateID   INT NOT NULL,
     zip       VARCHAR(10) NOT NULL,
+    CONSTRAINT uq_address UNIQUE (street, cityID, stateID, zip),
     FOREIGN KEY (cityID)  REFERENCES cities(cityID),
     FOREIGN KEY (stateID) REFERENCES states(stateID)
 );
